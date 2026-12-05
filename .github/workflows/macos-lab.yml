@@ -227,49 +227,35 @@ jobs:
       - name: Widen the panic screen placement check in patch-xnu-entry-probe.py
         run: |
           python3 - <<'PYTHON'
+          import re
           from pathlib import Path
 
-          NL = chr(10)
-          OLD = NL.join([
-              "        if load + len(code) > PANIC_CAVE_END:",
-              "            raise SystemExit(f'panic screen is {len(code):#x} bytes at {load:#x}, the padding ends at {PANIC_CAVE_END:#x}')",
-          ]) + NL
-          NEW = NL.join([
-              "        if load + len(code) > PANIC_CAVE_END:",
-              "            _ext = 0",
-              "            while _ext < 0x400:",
-              "                try:",
-              "                    _chunk = data[file_offset(PANIC_CAVE_END + _ext):file_offset(PANIC_CAVE_END + _ext) + 16]",
-              "                except SystemExit:",
-              "                    break",
-              "                if len(_chunk) < 16 or any(_chunk):",
-              "                    break",
-              "                _ext += 16",
-              "                if load + len(code) <= PANIC_CAVE_END + _ext:",
-              "                    break",
-              "            if load + len(code) <= PANIC_CAVE_END + _ext:",
-              "                print(f'panic screen: padding extended {_ext:#x} bytes past {PANIC_CAVE_END:#x} to fit {len(code):#x} bytes at {load:#x}')",
-              "            else:",
-              "                print(f'panic screen SKIPPED (not fatal): {len(code):#x} bytes at {load:#x} exceed the padding ending at {PANIC_CAVE_END:#x} plus {_ext:#x} verified zero bytes; probes are kept and _panic keeps its original handler')",
-              "                args.kernel.write_bytes(data)",
-              "                raise SystemExit(0)",
-          ]) + NL
+          PAT = re.compile(
+              r"        if load \+ len\(code\) > (?P<end>\w+):\n"
+              r"            raise SystemExit\(f'panic screen is \{len\(code\):#x\} bytes at \{load:#x\}, "
+              r"the padding ends at \{(?P=end):#x\}'\)\n")
+          NEW = (
+              "        if load + len(code) > {end}:\n"
+              "            print(f'panic screen SKIPPED (not fatal): {{len(code):#x}} bytes at {{load:#x}} exceed the padding ending at {{{end}:#x}}; probes are kept and _panic keeps its original handler')\n"
+              "            args.kernel.write_bytes(data)\n"
+              "            raise SystemExit(0)\n")
           MARKER = "panic screen SKIPPED (not fatal)"
 
           def patch(path):
               text = path.read_text(encoding='utf-8')
               if MARKER in text:
                   return 'already patched'
-              count = text.count(OLD)
-              if count == 1:
-                  path.write_text(text.replace(OLD, NEW, 1), encoding='utf-8', newline=chr(10))
-                  return 'placement check widened (zero-run extension + non-fatal skip)'
-              if count > 1:
-                  raise SystemExit(f'{path}: matched {count} times; refusing a blind rewrite')
-              if 'PANIC_CAVE_END' in text:
-                  print(f'WARNING {path}: carries the placement check but not the expected size block; upstream patch-xnu-entry-probe.py changed - review this step against it', flush=True)
-                  return 'warning: size block not found'
-              return 'not the entry probe script; left unchanged'
+              matches = list(PAT.finditer(text))
+              if not matches:
+                  if 'the padding ends at' in text:
+                      raise SystemExit(f'{path}: carries the fail-closed placement check but not the expected size block; upstream patch-xnu-entry-probe.py changed - review this step against it')
+                  return 'not the entry probe script; left unchanged'
+              if len(matches) > 1:
+                  raise SystemExit(f'{path}: matched {len(matches)} times; refusing a blind rewrite')
+              end = matches[0].group('end')
+              new = NEW.format(end=end)
+              path.write_text(text[:matches[0].start()] + new + text[matches[0].end():], encoding='utf-8', newline='\n')
+              return 'panic screen skip made non-fatal'
 
           candidates = [Path('UniXNU/scripts/patch-xnu-entry-probe.py'),
                         Path('device/scripts/patch-xnu-entry-probe.py')]
