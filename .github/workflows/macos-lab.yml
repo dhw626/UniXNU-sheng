@@ -142,6 +142,33 @@ jobs:
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/xnu-work
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/fakeroot
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/xnu
+      - name: Pin Ath12kWifi locked dependency sources
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import subprocess
+          from pathlib import Path
+
+          root = Path('device/drivers/Ath12kWifi')
+          lock = json.loads((root / 'tools/source-lock.json').read_text())
+          deps = root / 'deps'
+          deps.mkdir(exist_ok=True)
+          for name in ('linux', 'freebsd'):
+              source = lock[name]
+              directory = deps / name
+              if not (directory / '.git').exists():
+                  print(f'{name}: cloning {source["url"]} at {source["ref"]}', flush=True)
+                  subprocess.run(['git', 'clone', '--depth', '1', '--branch', source['ref'],
+                                  '--filter=blob:none', '--sparse', source['url'], str(directory)], check=True)
+              head = subprocess.check_output(['git', '-C', str(directory), 'rev-parse', 'HEAD'], text=True).strip()
+              if head != source['commit']:
+                  print(f'{name}: HEAD {head[:12]} differs from locked {source["commit"][:12]}; fetching locked commit', flush=True)
+                  subprocess.run(['git', '-C', str(directory), 'fetch', '--depth', '1', 'origin', source['commit']], check=True)
+                  subprocess.run(['git', '-C', str(directory), 'checkout', '--detach', source['commit']], check=True)
+                  head = subprocess.check_output(['git', '-C', str(directory), 'rev-parse', 'HEAD'], text=True).strip()
+              assert head == source['commit'], f'{name}: could not reach the locked commit'
+              print(f'{name}: locked source ready at {head[:12]}', flush=True)
+          PYTHON
       - name: Prepare installation
         working-directory: UniXNU
         run: |
