@@ -179,6 +179,51 @@ jobs:
           else
             python3 ../device/scripts/prepare-macos-install.py --reuse-policies
           fi
+      - name: Widen outlined tail-call classification in the PAC rewriter
+        run: |
+          python3 - <<'PYTHON'
+          import re
+          from pathlib import Path
+
+          OLD = re.compile(
+              r"    if cur < sym_start:\n"
+              r"        if 0 <= tracked <= 7:\n"
+              r"            return 'leaf_arg'\n"
+              r"        if 'OUTLINED_FUNCTION_' in sym_name and 0 <= tracked <= 17:\n"
+              r"            return 'outlined_tail_call'\n"
+              r"    return None")
+          NEW = (
+              "    if cur < sym_start and 0 <= tracked <= 7:\n"
+              "        return 'leaf_arg'\n"
+              "    if 'OUTLINED_FUNCTION_' in sym_name and 0 <= tracked <= 29:\n"
+              "        return 'outlined_tail_call'\n"
+              "    return None")
+
+          def patch(path):
+              text = path.read_text(encoding='utf-8')
+              if NEW in text:
+                  return 'already patched'
+              updated, count = OLD.subn(NEW, text)
+              if count == 1:
+                  path.write_text(updated, encoding='utf-8')
+                  return 'outlined tail-call classification widened to the trampoline registers'
+              if count > 1:
+                  raise SystemExit(f'{path}: matched {count} times; refusing a blind rewrite')
+              if 'FAIL-CLOSED: unclassified br' in text:
+                  print(f'WARNING {path}: carries the fail-closed verifier but not the expected classification block; upstream rust-pac-rewrite.py changed - review this step against it', flush=True)
+                  return 'warning: classification block not found'
+              return 'pre-hardening rewriter without classification; left unchanged'
+
+          candidates = [Path('UniXNU/scripts/rust-pac-rewrite.py'),
+                        Path('device/scripts/rust-pac-rewrite.py')]
+          candidates += sorted(Path('UniXNU/out').glob('*/*/*/tree/scripts/rust-pac-rewrite.py'))
+          files = [p for p in candidates if p.is_file()]
+          if not files:
+              raise SystemExit('no rust-pac-rewrite.py found in the workspace; the checkout layout changed - review this step')
+          for path in files:
+              print(f'{path}: {patch(path)}', flush=True)
+          print(f'rust-pac-rewrite.py copies: {len(files)} seen', flush=True)
+          PYTHON
       - name: Build images
         id: build-images
         working-directory: device
