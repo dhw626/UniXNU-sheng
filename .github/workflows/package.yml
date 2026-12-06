@@ -51,6 +51,25 @@ jobs:
           repository: UniXNU/uefi-sheng
           path: uefi-sheng
           submodules: recursive
+      - name: instrument prelink layout collision
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU/kits/XnuPrelink/fileset_layout.py')
+          s = p.read_text()
+          old = "raise ValueError('Native code would collide with collection data')"
+          assert old in s, 'layout anchor missing'
+          new = (
+              "raise ValueError(\n"
+              "        f'Native code would collide with collection data: code_end={code_end:#x} '\n"
+              "        f'data_va={self.roots[\"__DATA\"][\"va\"]:#x} overshoot={code_end - self.roots[\"__DATA\"][\"va\"]:#x} '\n"
+              "        f'end_kept={end_kept:#x} place_TEXT_EXEC={self.placements[\"__TEXT_EXEC\"]:#x} '\n"
+              "        f'native_TEXT_EXEC={self.segment(\"__TEXT_EXEC\")[\"size\"]:#x} '\n"
+              "        f'orig_TEXT_EXEC={self.roots[\"__TEXT_EXEC\"][\"va\"]:#x}+{self.roots[\"__TEXT_EXEC\"][\"size\"]:#x}')"
+          )
+          p.write_text(s.replace(old, new))
+          print('instrumented fileset_layout.py')
+          PY
       - name: tools
         run: |
           brew install dtc llvm lld cmake mtools ninja glslang shaderc spirv-tools bison pkgconf rustup blacktop/tap/ipsw
