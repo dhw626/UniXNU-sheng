@@ -122,6 +122,11 @@ jobs:
           if not path.is_file() and os.environ['INIT_DATA'] != 'true':
               raise SystemExit('No saved seed. Supply the ORIGINAL seed for an existing installation, or select init_data for a FIRST installation')
           PY
+      - name: Ath12kWifi deps cache
+        uses: actions/cache@v4
+        with:
+          path: device/drivers/Ath12kWifi/deps
+          key: ath12k-deps-v1-${{ hashFiles('device/drivers/Ath12kWifi/tools/source-lock.json') }}
       - name: Pin Ath12kWifi locked dependency sources
         run: |
           python3 - <<'PYTHON'
@@ -149,6 +154,8 @@ jobs:
               assert head == source['commit'], f'{name}: could not reach the locked commit'
               print(f'{name}: locked source ready at {head[:12]}', flush=True)
           PYTHON
+      - name: Fetch Ath12kWifi sources in full
+        run: python3 device/drivers/Ath12kWifi/tools/fetch-sources.py
       - name: package
         working-directory: device
         env:
