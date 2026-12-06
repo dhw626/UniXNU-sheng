@@ -69,12 +69,7 @@ jobs:
           )
           old2 = "raise ValueError(f'Native {segment[\"name\"]} overlaps a retained segment')"
           assert old2 in s, 'validate anchor missing'
-          new2 = """owners = sorted({n for n, (d, o) in self.cache.entries.items()
-                  if n != 'com.apple.kernel'
-                  and any(sg['va'] < end and begin < sg['va'] + sg['size']
-                          for sg in __import__('kc_image').Image(self.cache.data, o).segments
-                          if sg['size'] and sg['name'] != '__LINKEDIT')})
-                raise ValueError('Native ' + segment['name'] + ' overlaps a retained segment: begin=' + hex(begin) + ' end=' + hex(end) + ' hits=' + repr([(hex(b), hex(e)) for b, e in self.occupied + placed if begin < e and b < end]) + ' native=' + repr([(s['name'], hex(s['size'])) for s in self.native.segments if s['size']]) + ' root_DATA=' + repr((hex(self.roots['__DATA']['va']), hex(self.roots['__DATA']['size']))) + ' sections=' + repr([(x['name'], hex(x['va']), hex(x['size'])) for x in getattr(self.native, 'sections', []) if x.get('segment') == '__DATA']) + ' owners=' + repr(owners))"""
+          new2 = "raise ValueError('Native ' + segment['name'] + ' overlaps a retained segment: begin=' + hex(begin) + ' end=' + hex(end) + ' hits=' + repr([(hex(b), hex(e)) for b, e in self.occupied + placed if begin < e and b < end]) + ' native=' + repr([(s['name'], hex(s['size'])) for s in self.native.segments if s['size']]) + ' root_DATA=' + repr((hex(self.roots['__DATA']['va']), hex(self.roots['__DATA']['size']))) + ' sections=' + repr([(x['name'], hex(x['va']), hex(x['size'])) for x in getattr(self.native, 'sections', []) if x.get('segment') == '__DATA']))"
           s = s.replace(old2, new2)
           p.write_text(s)
           print('instrumented fileset_layout.py (2 sites)')
