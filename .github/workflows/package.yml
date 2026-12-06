@@ -72,7 +72,8 @@ jobs:
           new2 = ("raise ValueError('Native ' + segment['name'] + ' overlaps a retained segment: begin=' + hex(begin) + "
                   "' end=' + hex(end) + ' hits=' + repr([(hex(b), hex(e)) for b, e in self.occupied + placed if begin < e and b < end]) + "
                   "' native=' + repr([(s['name'], hex(s['size'])) for s in self.native.segments if s['size']]) + "
-                  "' root_DATA=' + repr((hex(self.roots['__DATA']['va']), hex(self.roots['__DATA']['size']))))")
+                  "' root_DATA=' + repr((hex(self.roots['__DATA']['va']), hex(self.roots['__DATA']['size']))) + "
+                  "' sections=' + repr([(x['name'], hex(x['va']), hex(x['size'])) for x in getattr(self.native, 'sections', []) if x.get('segment') == '__DATA']))")
           s = s.replace(old2, new2)
           p.write_text(s)
           print('instrumented fileset_layout.py (2 sites)')
@@ -224,6 +225,18 @@ jobs:
             UniXNU/out/sheng/*/*/payload/payload.img
             UniXNU/out/sheng/*/*/kernel/kernel.macho
             UniXNU/out/sheng/*/*/package.manifest.json
+      - name: native kernel data symbols
+        if: always()
+        run: |
+          K=UniXNU/out/sheng/ipados-27.0.1-24A446/sheng_ipados27/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf
+          if [ -f "$K" ]; then
+            echo "== biggest data/bss symbols"
+            llvm-nm -S --size-sort "$K" 2>/dev/null | grep -E ' [bBdD] ' | tail -40
+            echo "== __DATA sections"
+            llvm-readobj --sections "$K" 2>/dev/null | awk '/__DATA/{p=1} p' | head -80
+          else
+            echo "native kernel not found: $K"
+          fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
