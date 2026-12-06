@@ -69,11 +69,12 @@ jobs:
           )
           old2 = "raise ValueError(f'Native {segment[\"name\"]} overlaps a retained segment')"
           assert old2 in s, 'validate anchor missing'
-          new2 = ("raise ValueError('Native ' + segment['name'] + ' overlaps a retained segment: begin=' + hex(begin) + "
-                  "' end=' + hex(end) + ' hits=' + repr([(hex(b), hex(e)) for b, e in self.occupied + placed if begin < e and b < end]) + "
-                  "' native=' + repr([(s['name'], hex(s['size'])) for s in self.native.segments if s['size']]) + "
-                  "' root_DATA=' + repr((hex(self.roots['__DATA']['va']), hex(self.roots['__DATA']['size']))) + "
-                  "' sections=' + repr([(x['name'], hex(x['va']), hex(x['size'])) for x in getattr(self.native, 'sections', []) if x.get('segment') == '__DATA']))")
+          new2 = """owners = sorted({n for n, (d, o) in self.cache.entries.items()
+                  if n != 'com.apple.kernel'
+                  and any(sg['va'] < end and begin < sg['va'] + sg['size']
+                          for sg in __import__('kc_image').Image(self.cache.data, o).segments
+                          if sg['size'] and sg['name'] != '__LINKEDIT')})
+                raise ValueError('Native ' + segment['name'] + ' overlaps a retained segment: begin=' + hex(begin) + ' end=' + hex(end) + ' hits=' + repr([(hex(b), hex(e)) for b, e in self.occupied + placed if begin < e and b < end]) + ' native=' + repr([(s['name'], hex(s['size'])) for s in self.native.segments if s['size']]) + ' root_DATA=' + repr((hex(self.roots['__DATA']['va']), hex(self.roots['__DATA']['size']))) + ' sections=' + repr([(x['name'], hex(x['va']), hex(x['size'])) for x in getattr(self.native, 'sections', []) if x.get('segment') == '__DATA']) + ' owners=' + repr(owners))"""
           s = s.replace(old2, new2)
           p.write_text(s)
           print('instrumented fileset_layout.py (2 sites)')
@@ -229,13 +230,20 @@ jobs:
         if: always()
         run: |
           K=UniXNU/out/sheng/ipados-27.0.1-24A446/sheng_ipados27/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf
+          O=UniXNU/out/ipsw/24A446/kernelcache.decompressed
+          L=UniXNU/out/sheng/ipados-27.0.1-24A446/sheng_ipados27/logs
+          mkdir -p "$L"
           if [ -f "$K" ]; then
-            echo "== biggest data/bss symbols"
-            llvm-nm -S --size-sort "$K" 2>/dev/null | grep -E ' [bBdD] ' | tail -40
-            echo "== __DATA sections"
-            llvm-readobj --sections "$K" 2>/dev/null | awk '/__DATA/{p=1} p' | head -80
+            llvm-nm "$K" > "$L/native.sym" 2>/dev/null; echo "native.sym $(wc -l < "$L/native.sym")"
+            llvm-readobj --sections "$K" > "$L/native.sections.txt" 2>/dev/null; echo "native.sections $(wc -l < "$L/native.sections.txt")"
           else
             echo "native kernel not found: $K"
+          fi
+          if [ -f "$O" ]; then
+            llvm-nm "$O" > "$L/orig.sym" 2>/dev/null; echo "orig.sym $(wc -l < "$L/orig.sym")"
+            llvm-readobj --sections "$O" > "$L/orig.sections.txt" 2>/dev/null; echo "orig.sections $(wc -l < "$L/orig.sections.txt")"
+          else
+            echo "orig kernelcache not found: $O"
           fi
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -243,6 +251,8 @@ jobs:
           name: build-logs
           path: |
             UniXNU/out/sheng/*/*/logs/*.log
+            UniXNU/out/sheng/*/*/logs/*.sym
+            UniXNU/out/sheng/*/*/logs/*.sections.txt
             UniXNU/out/sheng/*/*/tree/build/adreno-metal-bridge/build-*.log
             UniXNU/out/sheng/*/*/tree/build/prime-list.*
             UniXNU/out/sheng/*/*/tree/build/sheng-source-storage/*.log
