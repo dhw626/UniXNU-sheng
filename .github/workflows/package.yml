@@ -122,6 +122,33 @@ jobs:
           if not path.is_file() and os.environ['INIT_DATA'] != 'true':
               raise SystemExit('No saved seed. Supply the ORIGINAL seed for an existing installation, or select init_data for a FIRST installation')
           PY
+      - name: Pin Ath12kWifi locked dependency sources
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import subprocess
+          from pathlib import Path
+
+          root = Path('device/drivers/Ath12kWifi')
+          lock = json.loads((root / 'tools/source-lock.json').read_text())
+          deps = root / 'deps'
+          deps.mkdir(exist_ok=True)
+          for name in ('linux', 'freebsd'):
+              source = lock[name]
+              directory = deps / name
+              if not (directory / '.git').exists():
+                  print(f'{name}: cloning {source["url"]} at {source["ref"]}', flush=True)
+                  subprocess.run(['git', 'clone', '--depth', '1', '--branch', source['ref'],
+                                  '--filter=blob:none', '--sparse', source['url'], str(directory)], check=True)
+              head = subprocess.check_output(['git', '-C', str(directory), 'rev-parse', 'HEAD'], text=True).strip()
+              if head != source['commit']:
+                  print(f'{name}: HEAD {head[:12]} differs from locked {source["commit"][:12]}; fetching locked commit', flush=True)
+                  subprocess.run(['git', '-C', str(directory), 'fetch', '--depth', '1', 'origin', source['commit']], check=True)
+                  subprocess.run(['git', '-C', str(directory), 'checkout', '--detach', source['commit']], check=True)
+                  head = subprocess.check_output(['git', '-C', str(directory), 'rev-parse', 'HEAD'], text=True).strip()
+              assert head == source['commit'], f'{name}: could not reach the locked commit'
+              print(f'{name}: locked source ready at {head[:12]}', flush=True)
+          PYTHON
       - name: package
         working-directory: device
         env:
@@ -162,3 +189,14 @@ jobs:
             UniXNU/out/sheng/*/*/payload/payload.img
             UniXNU/out/sheng/*/*/kernel/kernel.macho
             UniXNU/out/sheng/*/*/package.manifest.json
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-logs
+          path: |
+            UniXNU/out/sheng/*/*/logs/*.log
+            UniXNU/out/sheng/*/*/tree/build/adreno-metal-bridge/build-*.log
+            UniXNU/out/sheng/*/*/tree/build/prime-list.*
+            UniXNU/out/sheng/*/*/tree/build/sheng-source-storage/*.log
+            UniXNU/out/sheng/*/*/tree/build/sheng-source-storage/*.command.json
+          retention-days: 1
